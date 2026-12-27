@@ -1,0 +1,75 @@
+name: KupKale Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kaynak kodu al
+        uses: actions/checkout@v4
+
+      - name: ZIP içindeki kaynak kodu aç
+        shell: bash
+        run: |
+          zip_file="$(find . -maxdepth 1 -type f -iname 'kupkale*.zip' -print -quit)"
+          if [ -n "$zip_file" ]; then
+            unzip -o "$zip_file" -x '.github/*'
+          fi
+          test -f package.json || { echo 'package.json bulunamadı.'; exit 1; }
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Java kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Bağımlılıkları yükle
+        run: npm install --no-audit --no-fund
+
+      - name: Testleri çalıştır
+        run: npm test
+
+      - name: TypeScript kontrolü
+        run: npm run typecheck
+        continue-on-error: true
+
+      - name: Web sürümünü derle
+        run: npm run build
+
+      - name: Android projesini oluştur
+        run: npx cap add android
+
+      - name: Android ayarlarını yap
+        run: node tools/android-setup.mjs
+
+      - name: Capacitor dosyalarını eşitle
+        run: npx cap sync android
+
+      - name: APK oluştur
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: APK dosyasını hazırla
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk KupKale.apk
+
+      - name: APK'yı indirilebilir yap
+        uses: actions/upload-artifact@v4
+        with:
+          name: KupKale-Android-APK
+          path: KupKale.apk
+          if-no-files-found: error
+          retention-days: 30
